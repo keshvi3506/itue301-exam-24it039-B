@@ -1,29 +1,38 @@
-
 module.exports = (err, req, res, next) => {
-  console.error(err.message);
+  // Mongoose schema validation errors.
+  if (err && err.name === "ValidationError") {
+    const messages = Object.values(err.errors || {}).map(
+      (item) => item.message
+    );
 
-  if (err.name === "ValidationError") {
     return res.status(400).json({
       success: false,
-      message: Object.values(err.errors).map(e => e.message)
+      message: "Validation failed",
+      errors: messages
     });
   }
 
-  if (err.code === 11000) {
+  // MongoDB duplicate-key errors.
+  if (err && err.code === 11000) {
+    const field = Object.keys(err.keyValue || {})[0] || "field";
+
     return res.status(409).json({
       success: false,
-      message: "Duplicate value already exists"
+      message: `A record with this ${field} already exists`
     });
   }
 
-  if (err.name === "CastError") {
+  // Invalid MongoDB ObjectId.
+  if (err && err.name === "CastError") {
     return res.status(400).json({
       success: false,
-      message: "Invalid ID"
+      message: "Invalid ID or value"
     });
   }
 
-  res.status(500).json({
+  console.error("API error:", err && err.message ? err.message : err);
+
+  return res.status(500).json({
     success: false,
     message: "Internal server error"
   });

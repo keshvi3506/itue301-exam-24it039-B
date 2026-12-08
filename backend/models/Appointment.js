@@ -1,5 +1,16 @@
 const mongoose = require("mongoose");
 
+const slots = [
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30"
+];
+
 const appointmentSchema = new mongoose.Schema(
   {
     appointmentNo: {
@@ -23,22 +34,18 @@ const appointmentSchema = new mongoose.Schema(
     },
     timeSlot: {
       type: String,
-      required: true,
-      enum: [
-        "09:00", "09:30",
-        "10:00", "10:30",
-        "11:00", "11:30",
-        "12:00", "12:30"
-      ]
+      enum: slots,
+      required: true
     },
     visitType: {
       type: String,
       enum: ["in-person", "video"],
-      required: true
+      default: "in-person"
     },
     fee: {
       type: Number,
-      required: true
+      required: true,
+      min: 0
     },
     status: {
       type: String,
@@ -55,8 +62,19 @@ const appointmentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Indexes for appointment lookup and slot checking
-appointmentSchema.index({ doctorId: 1, date: 1, timeSlot: 1 });
+
 appointmentSchema.index({ patientId: 1, date: -1 });
+
+// Prevent two active bookings for the same doctor/date/slot,
+// while allowing a cancelled slot to be booked again.
+appointmentSchema.index(
+  { doctorId: 1, date: 1, timeSlot: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ["booked", "checked-in", "in-consultation"] }
+    }
+  }
+);
 
 module.exports = mongoose.model("Appointment", appointmentSchema);

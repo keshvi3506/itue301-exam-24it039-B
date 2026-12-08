@@ -1,7 +1,54 @@
+
 import { useEffect, useState } from "react";
 import { useAuth } from "../AuthContext";
 
 const API = import.meta.env.VITE_API_URL;
+
+const TIME_SLOTS = [
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30"
+];
+
+// Get today's date in YYYY-MM-DD format
+function getTodayDate() {
+  const today = new Date();
+
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+// Validate date, month, year and actual calendar day
+function isValidAppointmentDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const [year, month, day] = value.split("-").map(Number);
+
+  if (year < 1 || year > 9999) return false;
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > 31) return false;
+
+  const daysInMonth = new Date(
+    Date.UTC(year, month, 0)
+  ).getUTCDate();
+
+  if (day > daysInMonth) return false;
+
+  // Prevent past dates
+  if (value < getTodayDate()) return false;
+
+  return true;
+}
 
 export default function BookAppointmentPage() {
   const { token } = useAuth();
@@ -12,19 +59,59 @@ export default function BookAppointmentPage() {
   const [timeSlot, setTimeSlot] = useState("09:00");
   const [visitType, setVisitType] = useState("in-person");
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
 
+  // Load doctors
   useEffect(() => {
-    fetch(`${API}/doctors`)
-      .then((res) => res.json())
-      .then((data) => setDoctors(data.doctors || []))
-      .catch(() => setMessage("Unable to load doctors"));
+    async function loadDoctors() {
+      try {
+        const response = await fetch(`${API}/doctors`);
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Unable to load doctors");
+        }
+
+        setDoctors(data.doctors || []);
+      } catch (error) {
+        setMessage(error.message || "Unable to load doctors");
+      }
+    }
+
+    loadDoctors();
   }, []);
+
+  // Format date input as YYYY-MM-DD
+  function handleDateChange(value) {
+    const digits = value.replace(/\D/g, "").slice(0, 8);
+
+    let formatted = digits;
+
+    if (digits.length > 4) {
+      formatted =
+        digits.slice(0, 4) +
+        "-" +
+        digits.slice(4);
+    }
+
+    if (digits.length > 6) {
+      formatted =
+        digits.slice(0, 4) +
+        "-" +
+        digits.slice(4, 6) +
+        "-" +
+        digits.slice(6, 8);
+    }
+
+    setDate(formatted);
+    setMessage("");
+  }
 
   const selectedDoctor = doctors.find(
     (d) => d._id === doctor
   );
 
-  // Fee is derived during render
+  // Calculate fee from the server-provided doctor fee
   const fee = selectedDoctor
     ? Math.round(
         selectedDoctor.consultationFee *
@@ -32,10 +119,31 @@ export default function BookAppointmentPage() {
       )
     : 0;
 
+  // Book appointment
   async function handleBooking(e) {
     e.preventDefault();
+    setMessage("");
+
+    if (!doctor) {
+      setMessage("Please select a doctor.");
+      return;
+    }
+
+    if (!isValidAppointmentDate(date)) {
+      setMessage(
+        "Enter a valid date in YYYY-MM-DD format. Year must have 4 digits, month must be 01-12, and select a valid future date."
+      );
+      return;
+    }
+
+    if (!TIME_SLOTS.includes(timeSlot)) {
+      setMessage("Please select a valid time slot.");
+      return;
+    }
 
     try {
+      setLoading(true);
+
       const response = await fetch(`${API}/appointments`, {
         method: "POST",
         headers: {
@@ -52,14 +160,27 @@ export default function BookAppointmentPage() {
 
       const data = await response.json();
 
-      if (!response.ok) throw new Error(data.message);
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Unable to book appointment."
+        );
+      }
+
+      const appointmentNo =
+        data.appointment?.appointmentNo ||
+        data.appointmentNo;
 
       setMessage(
-        "Appointment booked! Number: " +
-        data.appointment.appointmentNo
+        appointmentNo
+          ? `Appointment booked successfully! Number: ${appointmentNo}`
+          : "Appointment booked successfully!"
       );
+
+      setDate("");
     } catch (error) {
-      setMessage(error.message);
+      setMessage(error.message || "Something went wrong.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -77,33 +198,44 @@ export default function BookAppointmentPage() {
         >
           <option value="">Select Doctor</option>
 
-          {doctors.filter(d => d.isAvailable).map((d) => (
-            <option key={d._id} value={d._id}>
-              {d.name} - {d.specialization} (₹{d.consultationFee})
-            </option>
-          ))}
+          {doctors
+            .filter((d) => d.isAvailable)
+            .map((d) => (
+              <option key={d._id} value={d._id}>
+                {d.name} - {d.specialization} (₹
+                {d.consultationFee})
+              </option>
+            ))}
         </select>
 
-        <label>Date</label>
+        <label htmlFor="appointment-date">
+          Date
+        </label>
 
         <input
-          type="date"
-          min={new Date().toISOString().slice(0, 10)}
+          id="appointment-date"
+          type="text"
+          placeholder="YYYY-MM-DD"
           value={date}
-          onChange={(e) => setDate(e.target.value)}
+          onChange={(e) => handleDateChange(e.target.value)}
+          maxLength={10}
+          inputMode="numeric"
+          autoComplete="off"
           required
         />
+
+        <small>
+          Enter date as YYYY-MM-DD (example: 2026-12-15).
+        </small>
 
         <label>Time Slot</label>
 
         <select
           value={timeSlot}
           onChange={(e) => setTimeSlot(e.target.value)}
+          required
         >
-          {[
-            "09:00", "09:30", "10:00", "10:30",
-            "11:00", "11:30", "12:00", "12:30"
-          ].map((slot) => (
+          {TIME_SLOTS.map((slot) => (
             <option key={slot} value={slot}>
               {slot}
             </option>
@@ -115,6 +247,7 @@ export default function BookAppointmentPage() {
         <select
           value={visitType}
           onChange={(e) => setVisitType(e.target.value)}
+          required
         >
           <option value="in-person">In-person</option>
           <option value="video">Video</option>
@@ -122,10 +255,12 @@ export default function BookAppointmentPage() {
 
         <h3>Payable fee: ₹{fee}</h3>
 
-        <button type="submit">Confirm Booking</button>
+        <button type="submit" disabled={loading}>
+          {loading ? "Booking..." : "Confirm Booking"}
+        </button>
       </form>
 
-      <p>{message}</p>
+      {message && <p role="status">{message}</p>}
     </div>
   );
 }

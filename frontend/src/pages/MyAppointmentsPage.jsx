@@ -1,41 +1,43 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useContext } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../AuthContext";
+import { AuthContext } from "../AuthContext";
 import AppointmentCard from "../components/AppointmentCard";
 
 const API = import.meta.env.VITE_API_URL;
 
 export default function MyAppointmentsPage() {
-  const { token, logout } = useAuth();
+  const { token, logout } = useContext(AuthContext);
   const navigate = useNavigate();
 
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("All");
-  const [type, setType] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
 
   useEffect(() => {
-    async function getAppointments() {
-      try {
-        const response = await fetch(
-          `${API}/appointments/my`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`
-            }
-          }
-        );
+    const fetchAppointments = async () => {
+      setLoading(true);
+      setError("");
 
-        if (response.status === 401) {
-          logout();
-          navigate("/");
-          return;
-        }
+      try {
+        const response = await fetch(`${API}/appointments/my`, {
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        });
 
         const data = await response.json();
 
-        if (!response.ok) throw new Error(data.message);
+        if (response.status === 401) {
+          logout();
+          navigate("/", { replace: true });
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error(data.message || "Unable to load appointments");
+        }
 
         setAppointments(data.appointments || []);
       } catch (err) {
@@ -43,27 +45,23 @@ export default function MyAppointmentsPage() {
       } finally {
         setLoading(false);
       }
+    };
+
+    if (token) {
+      fetchAppointments();
     }
+  }, [token, logout, navigate]);
 
-    getAppointments();
-  }, [token]);
-
-  const filtered = appointments.filter(
-    (a) =>
-      (status === "All" || a.status === status) &&
-      (type === "All" || a.visitType === type)
-  );
-
-  async function cancelAppointment(appointmentNo) {
-    const appointment = appointments.find(
-      (a) => a.appointmentNo === appointmentNo
+  const handleCancel = async (appointmentNo) => {
+    const selected = appointments.find(
+      item => item.appointmentNo === appointmentNo
     );
 
-    if (!appointment) return;
+    if (!selected) return;
 
     try {
       const response = await fetch(
-        `${API}/appointments/${appointment._id}/cancel`,
+        `${API}/appointments/${selected._id}/cancel`,
         {
           method: "PATCH",
           headers: {
@@ -74,57 +72,106 @@ export default function MyAppointmentsPage() {
 
       const data = await response.json();
 
-      if (!response.ok) throw new Error(data.message);
+      if (response.status === 401) {
+        logout();
+        navigate("/", { replace: true });
+        return;
+      }
 
-      setAppointments((old) =>
-        old.map((a) =>
-          a._id === appointment._id
-            ? { ...a, ...data.appointment }
-            : a
+      if (!response.ok) {
+        alert(data.message || "Unable to cancel appointment");
+        return;
+      }
+
+      setAppointments(current =>
+        current.map(item =>
+          item._id === selected._id ? data.appointment : item
         )
       );
     } catch (err) {
-      alert(err.message);
+      alert("Unable to cancel appointment. Please try again.");
     }
+  };
+
+  const filteredAppointments = appointments.filter(item => {
+    const matchesStatus =
+      statusFilter === "All" || item.status === statusFilter;
+
+    const matchesType =
+      typeFilter === "All" || item.visitType === typeFilter;
+
+    return matchesStatus && matchesType;
+  });
+
+  if (loading) {
+    return <div className="page-container">Loading your appointments...</div>;
+  }
+
+  if (error) {
+    return <div className="page-container error-message">{error}</div>;
   }
 
   return (
-    <div className="panel wide">
-      <h1>My Appointments</h1>
+    <main className="page-container">
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">PATIENT DASHBOARD</p>
+          <h1>My Appointments</h1>
+          <p>View and manage your clinic appointments.</p>
+        </div>
+      </div>
 
-      <select value={status} onChange={(e) => setStatus(e.target.value)}>
-        {["All", "booked", "checked-in", "in-consultation", "completed", "cancelled"].map(s => (
-          <option key={s}>{s}</option>
-        ))}
-      </select>
+      <div className="filter-row">
+        <label>
+          Status
+          <select
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+          >
+            <option value="All">All</option>
+            <option value="booked">Booked</option>
+            <option value="checked-in">Checked-in</option>
+            <option value="in-consultation">In-consultation</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
 
-      <select value={type} onChange={(e) => setType(e.target.value)}>
-        {["All", "in-person", "video"].map(t => (
-          <option key={t}>{t}</option>
-        ))}
-      </select>
+        <label>
+          Visit type
+          <select
+            value={typeFilter}
+            onChange={e => setTypeFilter(e.target.value)}
+          >
+            <option value="All">All</option>
+            <option value="in-person">In-person</option>
+            <option value="video">Video</option>
+          </select>
+        </label>
+      </div>
 
-      {loading ? (
-        <p>Loading appointments...</p>
-      ) : error ? (
-        <p>{error}</p>
+      {filteredAppointments.length === 0 ? (
+        <div className="empty-state">
+          <h3>No appointments found</h3>
+          <p>Try changing your filters or book a new appointment.</p>
+        </div>
       ) : (
-        <div className="cards">
-          {filtered.map((a) => (
+        <div className="appointment-list">
+          {filteredAppointments.map(item => (
             <AppointmentCard
-              key={a._id}
-              appointmentNo={a.appointmentNo}
-              doctorName={a.doctorId?.name}
-              date={a.date}
-              timeSlot={a.timeSlot}
-              visitType={a.visitType}
-              status={a.status}
-              fee={a.fee}
-              onCancel={cancelAppointment}
+              key={item._id}
+              appointmentNo={item.appointmentNo}
+              doctorName={item.doctorId?.name || "Doctor"}
+              date={item.date}
+              timeSlot={item.timeSlot}
+              visitType={item.visitType}
+              status={item.status}
+              fee={item.fee}
+              onCancel={handleCancel}
             />
           ))}
         </div>
       )}
-    </div>
+    </main>
   );
-}   
+}
