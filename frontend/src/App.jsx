@@ -1,22 +1,23 @@
-import React, { lazy, Suspense } from "react";
-import { Routes, Route } from "react-router-dom";
 
-import NavBar from "./components/NavBar";
-import ProtectedRoute from "./components/ProtectedRoute";
+import { lazy, Suspense } from "react";
+import { Routes, Route, useLocation } from "react-router-dom";
 
 import LoginPage from "./pages/LoginPage";
 import BookAppointmentPage from "./pages/BookAppointmentPage";
 import MyAppointmentsPage from "./pages/MyAppointmentsPage";
+import AdminDashboard from "./pages/AdminDashboard";
+import NavBar from "./components/NavBar";
+import ProtectedRoute from "./components/ProtectedRoute";
 
-// Lazy loading
-const DoctorPanel = lazy(() =>
-  import("./pages/DoctorPanel")
-);
+const DoctorPanel = lazy(() => import("./pages/DoctorPanel"));
 
 export default function App() {
+  const location = useLocation();
+
   return (
     <>
-      <NavBar />
+      {/* Hide Navbar on Login Page */}
+      {location.pathname !== "/" && <NavBar />}
 
       <Routes>
         <Route path="/" element={<LoginPage />} />
@@ -24,7 +25,7 @@ export default function App() {
         <Route
           path="/book"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute role="patient">
               <BookAppointmentPage />
             </ProtectedRoute>
           }
@@ -33,7 +34,7 @@ export default function App() {
         <Route
           path="/my-appointments"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute role="patient">
               <MyAppointmentsPage />
             </ProtectedRoute>
           }
@@ -43,12 +44,23 @@ export default function App() {
           path="/doctor"
           element={
             <ProtectedRoute role="doctor">
-              <Suspense fallback={<h2>Loading doctor tools...</h2>}>
+              <Suspense fallback={<div>Loading Doctor Panel...</div>}>
                 <DoctorPanel />
               </Suspense>
             </ProtectedRoute>
           }
         />
+
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute role="admin">
+              <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route path="*" element={<LoginPage />} />
       </Routes>
     </>
   );

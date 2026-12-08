@@ -64,8 +64,15 @@ export default function LoginPage() {
         setIsRegister(false);
         setPassword("");
       } else {
-        login(data.user, data.token);
-        navigate(data.user.role === "doctor" ? "/doctor" : "/book");
+      login(data.user, data.token);
+
+if (data.user.role === "admin") {
+  navigate("/admin");
+} else if (data.user.role === "doctor") {
+  navigate("/doctor");
+} else {
+  navigate("/book");
+}
       }
     } catch (error) {
       setMessage(error.message);

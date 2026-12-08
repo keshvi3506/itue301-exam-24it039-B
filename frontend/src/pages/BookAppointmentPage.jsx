@@ -15,7 +15,6 @@ const TIME_SLOTS = [
   "12:30"
 ];
 
-// Get today's date in YYYY-MM-DD format
 function getTodayDate() {
   const today = new Date();
 
@@ -26,7 +25,6 @@ function getTodayDate() {
   return `${year}-${month}-${day}`;
 }
 
-// Validate date, month, year and actual calendar day
 function isValidAppointmentDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -44,10 +42,7 @@ function isValidAppointmentDate(value) {
 
   if (day > daysInMonth) return false;
 
-  // Prevent past dates
-  if (value < getTodayDate()) return false;
-
-  return true;
+  return value >= getTodayDate();
 }
 
 export default function BookAppointmentPage() {
@@ -61,7 +56,7 @@ export default function BookAppointmentPage() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Load doctors
+  // Load doctors from backend
   useEffect(() => {
     async function loadDoctors() {
       try {
@@ -81,17 +76,14 @@ export default function BookAppointmentPage() {
     loadDoctors();
   }, []);
 
-  // Format date input as YYYY-MM-DD
+  // Format date as YYYY-MM-DD
   function handleDateChange(value) {
     const digits = value.replace(/\D/g, "").slice(0, 8);
 
     let formatted = digits;
 
     if (digits.length > 4) {
-      formatted =
-        digits.slice(0, 4) +
-        "-" +
-        digits.slice(4);
+      formatted = digits.slice(0, 4) + "-" + digits.slice(4);
     }
 
     if (digits.length > 6) {
@@ -107,15 +99,26 @@ export default function BookAppointmentPage() {
     setMessage("");
   }
 
+  // Find currently selected doctor
   const selectedDoctor = doctors.find(
     (d) => d._id === doctor
   );
 
-  // Calculate fee from the server-provided doctor fee
+  // Read the selected doctor's consultation fee
+  const doctorFee = selectedDoctor
+    ? Number(
+        selectedDoctor.consultationFee ??
+        selectedDoctor.fee ??
+        0
+      )
+    : 0;
+
+  // Dynamically calculate payable fee
   const fee = selectedDoctor
     ? Math.round(
-        selectedDoctor.consultationFee *
-        (visitType === "video" ? 0.8 : 1)
+        visitType === "video"
+          ? doctorFee * 0.8
+          : doctorFee
       )
     : 0;
 
@@ -129,9 +132,14 @@ export default function BookAppointmentPage() {
       return;
     }
 
+    if (!selectedDoctor || doctorFee <= 0) {
+      setMessage("Selected doctor's consultation fee is invalid.");
+      return;
+    }
+
     if (!isValidAppointmentDate(date)) {
       setMessage(
-        "Enter a valid date in YYYY-MM-DD format. Year must have 4 digits, month must be 01-12, and select a valid future date."
+        "Enter a valid future date in YYYY-MM-DD format."
       );
       return;
     }
@@ -193,24 +201,30 @@ export default function BookAppointmentPage() {
 
         <select
           value={doctor}
-          onChange={(e) => setDoctor(e.target.value)}
+          onChange={(e) => {
+            setDoctor(e.target.value);
+            setMessage("");
+          }}
           required
         >
           <option value="">Select Doctor</option>
 
           {doctors
             .filter((d) => d.isAvailable)
-            .map((d) => (
-              <option key={d._id} value={d._id}>
-                {d.name} - {d.specialization} (₹
-                {d.consultationFee})
-              </option>
-            ))}
+            .map((d) => {
+              const currentFee = Number(
+                d.consultationFee ?? d.fee ?? 0
+              );
+
+              return (
+                <option key={d._id} value={d._id}>
+                  {d.name} - {d.specialization} (₹{currentFee})
+                </option>
+              );
+            })}
         </select>
 
-        <label htmlFor="appointment-date">
-          Date
-        </label>
+        <label htmlFor="appointment-date">Date</label>
 
         <input
           id="appointment-date"
@@ -246,7 +260,10 @@ export default function BookAppointmentPage() {
 
         <select
           value={visitType}
-          onChange={(e) => setVisitType(e.target.value)}
+          onChange={(e) => {
+            setVisitType(e.target.value);
+            setMessage("");
+          }}
           required
         >
           <option value="in-person">In-person</option>
